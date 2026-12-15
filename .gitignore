@@ -1,0 +1,4 @@
+dist/
+*.revplugin
+.DS_Store
+__pycache__/

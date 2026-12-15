@@ -1,0 +1,24 @@
+{
+  "params": [
+    {
+      "key": "defaultMinutes",
+      "label": "Quick Start Minutes",
+      "type": "int",
+      "min": 1,
+      "max": 180,
+      "default": 3
+    },
+    {
+      "key": "showCollapsedStatus",
+      "label": "Show Collapsed Pill Progress",
+      "type": "toggle",
+      "default": true
+    },
+    {
+      "key": "autoOpenOnAction",
+      "label": "Open Panel on Preset Action",
+      "type": "toggle",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+  * {
+    box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--rv-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow-y: auto;
+  }
+  body {
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .display-box {
+    background: var(--rv-panel-hi);
+    border: 1px solid var(--rv-hairline);
+    border-radius: var(--rv-radius-card, 12px);
+    padding: 10px 8px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .progress-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--rv-accent);
+    width: 0%;
+    transition: width 0.25s linear;
+  }
+  .time-text {
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.5px;
+    color: var(--rv-text);
+  }
+  .time-text.running {
+    color: var(--rv-accent);
+  }
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .chip {
+    background: var(--rv-panel-hi);
+    color: var(--rv-text);
+    border: 1px solid var(--rv-hairline);
+    border-radius: 999px;
+    padding: 6px 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+  }
+  .chip.active {
+    background: var(--rv-accent);
+    color: var(--rv-on-accent);
+    border-color: var(--rv-accent);
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  input[type="number"] {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    background: var(--rv-panel-hi);
+    color: var(--rv-text);
+    border: 1px solid var(--rv-hairline);
+    border-radius: var(--rv-radius-card, 10px);
+    padding: 0 10px;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    outline: none;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  input[type="number"]:focus {
+    border-color: var(--rv-accent);
+  }
+  input[type="number"]::placeholder {
+    color: var(--rv-sub-text);
+  }
+  .btn {
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid var(--rv-hairline);
+    background: var(--rv-panel-hi);
+    color: var(--rv-text);
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    background: var(--rv-accent);
+    color: var(--rv-on-accent);
+    border-color: var(--rv-accent);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .controls .btn {
+    flex: 1;
+    min-width: 0;
+  }
+</style>
+</head>
+<body>
+  <div class="display-box">
+    <div id="timeDisplay" class="time-text">00:00</div>
+    <div id="progressBar" class="progress-bar"></div>
+  </div>
+
+  <div class="presets">
+    <button class="chip" data-min="1" id="chip1">1 min</button>
+    <button class="chip" data-min="3" id="chip3">3 min</button>
+    <button class="chip" data-min="5" id="chip5">5 min</button>
+  </div>
+
+  <div class="row">
+    <input id="customInput" type="number" min="1" max="999" inputmode="numeric" placeholder="Custom minutes">
+    <button id="startCustomBtn" class="btn primary" disabled>Start</button>
+  </div>
+
+  <div class="row controls">
+    <button id="pauseResumeBtn" class="btn" disabled>Pause</button>
+    <button id="resetBtn" class="btn" disabled>Reset</button>
+  </div>
+
+<script>
+  var STATE_KEY = "timer_state";
+  var PANEL_ID = "timer";
+  var MAX_JOB_DELAY_MS = 600000;
+  var isZh = /^zh\b/i.test(navigator.language || "");
+
+  var TEXT = isZh ? {
+    minUnit: " 分钟",
+    customPlaceholder: "自定义分钟数",
+    start: "开始",
+    pause: "暂停",
+    resume: "继续",
+    reset: "重置",
+    finished: "倒计时结束"
+  } : {
+    minUnit: " min",
+    customPlaceholder: "Custom minutes",
+    start: "Start",
+    pause: "Pause",
+    resume: "Resume",
+    reset: "Reset",
+    finished: "Countdown finished"
+  };
+
+  var timeDisplay = document.getElementById("timeDisplay");
+  var progressBar = document.getElementById("progressBar");
+  var customInput = document.getElementById("customInput");
+  var startCustomBtn = document.getElementById("startCustomBtn");
+  var pauseResumeBtn = document.getElementById("pauseResumeBtn");
+  var resetBtn = document.getElementById("resetBtn");
+  var chips = [
+    document.getElementById("chip1"),
+    document.getElementById("chip3"),
+    document.getElementById("chip5")
+  ];
+
+  chips.forEach(function (c) {
+    c.textContent = c.getAttribute("data-min") + TEXT.minUnit;
+  });
+  customInput.placeholder = TEXT.customPlaceholder;
+  startCustomBtn.textContent = TEXT.start;
+  resetBtn.textContent = TEXT.reset;
+
+  var state = {
+    totalMs: 0,
+    remainingMs: 0,
+    endAtMs: 0,
+    running: false,
+    jobToastId: null,
+    jobStatusId: null
+  };
+  var settings = {
+    showCollapsedStatus: true
+  };
+  var lastStatusSyncAt = 0;
+  var finishTriggered = false;
+
+  function formatDuration(ms) {
+    var totalSec = Math.ceil(Math.max(0, ms) / 1000);
+    var hours = Math.floor(totalSec / 3600);
+    var mins = Math.floor((totalSec % 3600) / 60);
+    var secs = totalSec % 60;
+    var mm = mins < 10 ? "0" + mins : String(mins);
+    var ss = secs < 10 ? "0" + secs : String(secs);
+    if (hours > 0) return hours + ":" + mm + ":" + ss;
+    return mm + ":" + ss;
+  }
+
+  async function invokeSafe(method, args) {
+    try {
+      return await window.reverie.invokeAsync(method, args || {});
+    } catch (_) {
+      return { ok: false };
+    }
+  }
+
+  async function persistState() {
+    await invokeSafe("store.set", { key: STATE_KEY, value: JSON.stringify(state) });
+  }
+
+  async function cancelJobs() {
+    if (state.jobToastId) {
+      await invokeSafe("jobs.cancel", { jobId: state.jobToastId });
+      state.jobToastId = null;
+    }
+    if (state.jobStatusId) {
+      await invokeSafe("jobs.cancel", { jobId: state.jobStatusId });
+      state.jobStatusId = null;
+    }
+  }
+
+  async function scheduleJobs(remainingMs) {
+    await cancelJobs();
+    if (remainingMs <= 0 || remainingMs > MAX_JOB_DELAY_MS) return;
+    var r1 = await invokeSafe("jobs.after", {
+      delayMs: remainingMs,
+      method: "ui.toast",
+      args: { message: TEXT.finished }
+    });
+    if (r1 && r1.ok && r1.value && r1.value.jobId) {
+      state.jobToastId = r1.value.jobId;
+    }
+    if (settings.showCollapsedStatus) {
+      var r2 = await invokeSafe("jobs.after", {
+        delayMs: remainingMs,
+        method: "panel.setStatus",
+        args: { id: PANEL_ID, text: "00:00", progress: 0 }
+      });
+      if (r2 && r2.ok && r2.value && r2.value.jobId) {
+        state.jobStatusId = r2.value.jobId;
+      }
+    }
+  }
+
+  async function pushCollapsedStatus(rem, force) {
+    var now = Date.now();
+    if (!force && now - lastStatusSyncAt < 950) return;
+    lastStatusSyncAt = now;
+    if (!settings.showCollapsedStatus || (!state.running && rem <= 0)) {
+      await invokeSafe("panel.setStatus", { id: PANEL_ID, clear: true });
+      return;
+    }
+    var progress = state.totalMs > 0 ? Math.max(0, Math.min(1, rem / state.totalMs)) : 0;
+    await invokeSafe("panel.setStatus", {
+      id: PANEL_ID,
+      text: formatDuration(rem),
+      progress: progress
+    });
+  }
+
+  function currentRemainingMs() {
+    if (state.running) {
+      return Math.max(0, state.endAtMs - Date.now());
+    }
+    return Math.max(0, state.remainingMs || 0);
+  }
+
+  function render() {
+    var rem = currentRemainingMs();
+    timeDisplay.textContent = formatDuration(rem);
+    timeDisplay.classList.toggle("running", state.running);
+
+    var pct = state.totalMs > 0 ? Math.max(0, Math.min(100, (rem / state.totalMs) * 100)) : 0;
+    progressBar.style.width = pct.toFixed(1) + "%";
+
+    var activePreset = state.running ? Math.ceil(rem / 60000) : -1;
+    chips.forEach(function (c) {
+      var m = Number(c.getAttribute("data-min"));
+      c.classList.toggle("active", activePreset === m);
+    });
+
+    var hasTimer = state.running || rem > 0;
+    pauseResumeBtn.disabled = !hasTimer;
+    pauseResumeBtn.textContent = state.running ? TEXT.pause : TEXT.resume;
+    pauseResumeBtn.classList.toggle("primary", !state.running && hasTimer);
+    resetBtn.disabled = !hasTimer;
+  }
+
+  async function startMinutes(mins) {
+    var m = Math.max(1, Math.min(999, Math.floor(mins)));
+    var totalMs = m * 60000;
+    finishTriggered = false;
+    state.totalMs = totalMs;
+    state.remainingMs = totalMs;
+    state.endAtMs = Date.now() + totalMs;
+    state.running = true;
+    await scheduleJobs(totalMs);
+    await persistState();
+    render();
+    await pushCollapsedStatus(totalMs, true);
+  }
+
+  async function togglePause() {
+    var rem = currentRemainingMs();
+    if (state.running) {
+      state.running = false;
+      state.remainingMs = rem;
+      state.endAtMs = 0;
+      await cancelJobs();
+    } else if (rem > 0) {
+      finishTriggered = false;
+      state.running = true;
+      state.endAtMs = Date.now() + rem;
+      await scheduleJobs(rem);
+    }
+    await persistState();
+    render();
+    await pushCollapsedStatus(rem, true);
+  }
+
+  async function resetTimer() {
+    finishTriggered = false;
+    state.running = false;
+    state.totalMs = 0;
+    state.remainingMs = 0;
+    state.endAtMs = 0;
+    await cancelJobs();
+    await persistState();
+    render();
+    await pushCollapsedStatus(0, true);
+  }
+
+  async function tick() {
+    if (!state.running) {
+      render();
+      return;
+    }
+    var rem = currentRemainingMs();
+    if (rem <= 0 && !finishTriggered) {
+      finishTriggered = true;
+      state.running = false;
+      state.remainingMs = 0;
+      state.endAtMs = 0;
+      var hadBgJob = Boolean(state.jobToastId);
+      state.jobToastId = null;
+      state.jobStatusId = null;
+      await persistState();
+      render();
+      await pushCollapsedStatus(0, true);
+      if (!hadBgJob) {
+        await invokeSafe("ui.toast", { message: TEXT.finished });
+      }
+      return;
+    }
+    render();
+    await pushCollapsedStatus(rem, false);
+  }
+
+  chips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var m = Number(chip.getAttribute("data-min"));
+      if (m > 0) void startMinutes(m);
+    });
+  });
+
+  customInput.addEventListener("input", function () {
+    var raw = customInput.value.replace(/\D+/g, "").slice(0, 3);
+    if (raw !== customInput.value) customInput.value = raw;
+    var n = Number(raw);
+    startCustomBtn.disabled = !(n >= 1 && n <= 999);
+  });
+
+  startCustomBtn.addEventListener("click", function () {
+    var n = Number(customInput.value);
+    if (n >= 1 && n <= 999) {
+      void startMinutes(n);
+    }
+  });
+
+  pauseResumeBtn.addEventListener("click", function () {
+    void togglePause();
+  });
+
+  resetBtn.addEventListener("click", function () {
+    void resetTimer();
+  });
+
+  async function init() {
+    var sRes = await invokeSafe("settings.get", {});
+    if (sRes && sRes.ok && sRes.value) {
+      settings.showCollapsedStatus = sRes.value.showCollapsedStatus !== false;
+    }
+    var stRes = await invokeSafe("store.get", { key: STATE_KEY });
+    if (stRes && stRes.ok && stRes.value && stRes.value.value) {
+      try {
+        var parsed = JSON.parse(stRes.value.value);
+        if (parsed && typeof parsed === "object") {
+          state = Object.assign(state, parsed);
+        }
+      } catch (_) {}
+    }
+    if (state.running && state.endAtMs <= Date.now()) {
+      state.running = false;
+      state.remainingMs = 0;
+      state.endAtMs = 0;
+      state.jobToastId = null;
+      state.jobStatusId = null;
+      await persistState();
+      await invokeSafe("ui.toast", { message: TEXT.finished });
+    }
+    render();
+    await pushCollapsedStatus(currentRemainingMs(), true);
+    setInterval(function () {
+      void tick();
+    }, 250);
+  }
+
+  void init();
+</script>
+</body>
+</html>
