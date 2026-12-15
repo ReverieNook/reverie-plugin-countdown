@@ -15,13 +15,14 @@
     background: transparent;
     color: var(--rv-text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
     overflow-y: auto;
   }
-  body {
-    padding: 4px;
+  .panel-root {
+    padding: 2px 2px 4px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 7px;
   }
   .display-box {
     background: var(--rv-panel-hi);
@@ -127,6 +128,7 @@
 </style>
 </head>
 <body>
+  <div id="panelRoot" class="panel-root">
   <div class="display-box">
     <div id="timeDisplay" class="time-text">00:00</div>
     <div id="progressBar" class="progress-bar"></div>
@@ -146,6 +148,7 @@
   <div class="row controls">
     <button id="pauseResumeBtn" class="btn" disabled>Pause</button>
     <button id="resetBtn" class="btn" disabled>Reset</button>
+  </div>
   </div>
 
 <script>
@@ -405,6 +408,14 @@
     void resetTimer();
   });
 
+  function fitPanelHeight() {
+    var root = document.getElementById("panelRoot");
+    if (!root) return;
+    var rect = root.getBoundingClientRect();
+    var h = Math.max(120, Math.min(480, Math.ceil(rect.height + 2)));
+    void invokeSafe("panel.setBounds", { id: PANEL_ID, height: h });
+  }
+
   async function init() {
     var sRes = await invokeSafe("settings.get", {});
     if (sRes && sRes.ok && sRes.value) {
@@ -429,6 +440,9 @@
       await invokeSafe("ui.toast", { message: TEXT.finished });
     }
     render();
+    requestAnimationFrame(function () {
+      fitPanelHeight();
+    });
     await pushCollapsedStatus(currentRemainingMs(), true);
     setInterval(function () {
       void tick();
